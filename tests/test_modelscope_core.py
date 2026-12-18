@@ -161,5 +161,148 @@ class ModelScopeCoreTests(unittest.TestCase):
             self.assertEqual(records, client.transactions())
 
 
+class TaskCenterClient(MODULE.ModelScopeClient):
+    def __init__(self):
+        self.region = "cn"
+        self.config = MODULE.REGIONS["cn"]
+        self.name = "测试账号"
+        self.token = "ms-test"
+        self.csrf = "csrf-1"
+        self.session = object()
+        self.rules_calls = 0
+        self.starred = []
+        self.commented = []
+        self.bio_calls = 0
+        self.highlight_calls = 0
+
+    def earn_rules(self):
+        self.rules_calls += 1
+        done = self.rules_calls > 1
+        return [
+            {
+                "rule_key": "interaction_like",
+                "scene": "short_term",
+                "today_remain": 0 if done else 2,
+                "daily_cap": 10,
+                "earned_amount": 4 if done else 0,
+            },
+            {
+                "rule_key": "interaction_comment",
+                "scene": "short_term",
+                "today_remain": 0 if done else 1,
+                "daily_cap": 2,
+                "earned_amount": 5 if done else 0,
+            },
+            {
+                "rule_key": "infocomplement_profile_experience",
+                "scene": "long_term",
+                "total_cap": 1,
+                "total_earned": 1 if done else 0,
+                "earned_amount": 50 if done else 0,
+            },
+            {
+                "rule_key": "infocomplement_profile_banner",
+                "scene": "long_term",
+                "total_cap": 1,
+                "total_earned": 1 if done else 0,
+                "earned_amount": 50 if done else 0,
+            },
+            {
+                "rule_key": "infocomplement_email_verification",
+                "scene": "long_term",
+                "total_cap": 1,
+                "total_earned": 0,
+                "earned_amount": 0,
+            },
+        ]
+
+    def user_info(self):
+        return {"user_name": "tester", "description": ""}
+
+    def public_models(self, page=1):
+        return [
+            {"Path": "other", "Name": "m1", "AlreadyStar": False},
+            {"Path": "other", "Name": "m2", "AlreadyStar": False},
+        ]
+
+    def star_model(self, path, name):
+        self.starred.append((path, name))
+        return True
+
+    def post_comment(self, path, name, text):
+        self.commented.append((path, name, text))
+        return True
+
+    def update_profile_bio(self):
+        self.bio_calls += 1
+        return {"status": "done", "detail": "个人简介已保存"}
+
+    def configure_profile_highlights(self, user_info, models):
+        self.highlight_calls += 1
+        return {"status": "done", "detail": "已添加主页精选 other/m1"}
+
+
+class ModelScopeTaskCenterTests(unittest.TestCase):
+    def setUp(self):
+        self.old_delay = os.environ.get("MODELSCOPE_TASK_DELAY")
+        os.environ["MODELSCOPE_TASK_DELAY"] = "0"
+
+    def tearDown(self):
+        if self.old_delay is None:
+            os.environ.pop("MODELSCOPE_TASK_DELAY", None)
+        else:
+            os.environ["MODELSCOPE_TASK_DELAY"] = self.old_delay
+
+    def test_parse_token_and_csrf_from_cookie(self):
+        token, csrf = MODULE.parse_token_and_csrf(
+            "m_session_id=abc; csrf_token=tok%2B1; other=1"
+        )
+        self.assertEqual("abc", token)
+        self.assertEqual("tok+1", csrf)
+        token2, csrf2 = MODULE.parse_token_and_csrf("ms-raw")
+        self.assertEqual("ms-raw", token2)
+        self.assertEqual("", csrf2)
+
+    def test_rule_remain_and_completed(self):
+        short = {"scene": "short_term", "today_remain": 3}
+        self.assertEqual(3, MODULE.rule_remain(short))
+        self.assertFalse(MODULE.rule_completed(short))
+        long_rule = {"scene": "long_term", "total_cap": 1, "total_earned": 1}
+        self.assertEqual(0, MODULE.rule_remain(long_rule))
+        self.assertTrue(MODULE.rule_completed(long_rule))
+
+    def test_task_center_runs_like_comment_profile_and_highlights(self):
+        client = TaskCenterClient()
+        result = client.run_task_center()
+        self.assertEqual(2, len(client.starred))
+        self.assertEqual(1, len(client.commented))
+        self.assertEqual(1, client.bio_calls)
+        self.assertEqual(1, client.highlight_calls)
+        self.assertEqual(109, result["credit"])
+        self.assertIn("点赞 2/2", result["summary"])
+        self.assertIn("评论 1/1", result["summary"])
+        self.assertIn("+109 魔粒", result["summary"])
+        skipped = [a for a in result["actions"] if a["key"] == "infocomplement_email_verification"]
+        self.assertEqual("skipped", skipped[0]["status"])
+
+    def test_run_appends_task_center_summary(self):
+        client = StubClient("cn", daily_sequence=[
+            [],
+            [{"type": "EARN", "gmt_created": MODULE.today_cn(),
+              "rule_key": "daily_active", "total_amount": 200,
+              "title": "注册并登录"}],
+        ])
+        client.session = object()
+
+        def fake_task_center():
+            return {"actions": [], "credit": 0, "summary": "任务中心：点赞 2/2（+4 魔粒）"}
+
+        client.run_task_center = fake_task_center
+        confirmed, message = client.run()
+        self.assertTrue(confirmed)
+        self.assertIn("签到到账 200 魔粒", message)
+        self.assertIn("任务中心：点赞 2/2", message)
+
+
 if __name__ == "__main__":
     unittest.main()

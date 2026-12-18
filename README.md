@@ -4,7 +4,7 @@
 
 # 🌐 ModelScope Daily
 
-**ModelScope 国内版 / 国际版每日签到单文件脚本，分开管理令牌、回读魔粒余额与调用额度**
+**ModelScope 国内版 / 国际版每日签到 + 魔粒任务中心单文件脚本，分开管理令牌、回读魔粒余额与调用额度**
 
 > 当前版本：**v1.0.3**（2026-11-05） · 认证方式：国内版 / 国际版 Token
 
@@ -51,7 +51,7 @@
 
 | 维度 | 说明 |
 | :--- | :--- |
-| **用途** | 触发 ModelScope 国内站 / 国际站每日签到，并回读账号身份、魔粒余额和调用用量。 |
+| **用途** | 触发 ModelScope 国内站 / 国际站每日签到，完成魔粒任务中心可自动化任务（点赞、评论、个人简介、主页精选），并回读账号身份、魔粒余额和调用用量。 |
 | **输入** | 国内站、国际站各自的 `ms-` 访问令牌；可用单账号或多账号格式。 |
 | **输出** | 账号身份、当日魔粒到账、可用/总额/冻结余额、今日已用调用次数。 |
 | **部署** | 青龙面板、GitHub Actions、Windows / Linux 本地运行。 |
@@ -64,6 +64,8 @@
 - 通过 `GET /api/v1/users/login/info` 触发当日签到。
 - 国内站读取 `/openapi/v1/magicubes/transactions` 确认当日到账。
 - 汇总 `daily_active` / `aliyun_bindlogin` 两类魔粒收入。
+- 读取 `/openapi/v1/magicubes/earn/rules`，按剩余额度完成 `interaction_like`（最多 10 次/日）、`interaction_comment`（最多 2 条/次）、`infocomplement_profile_experience`、`infocomplement_profile_banner`。
+- 需人工/外部条件的任务（邮箱验证码、绑定阿里云、邀请注册、影响力、AIGC 发布）保持跳过并记录原因。
 - 回读魔粒总额、可用、冻结余额和今日已用调用次数。
 - 兼容大小写两套服务端响应信封，区分 `401` 登录失效与 `403` 风控。
 
